@@ -26,6 +26,8 @@ cd /home/chenzihao/workspace/leanote
 export PATH="/home/chenzihao/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.20.14.linux-amd64/bin:$PATH"
 export GOTOOLCHAIN=local
 
+go mod download
+
 CGO_ENABLED=0 go run github.com/revel/cmd/revel build \
   -a . -t ./target/leanote -m prod
 
