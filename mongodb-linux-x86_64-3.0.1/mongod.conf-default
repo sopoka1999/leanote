@@ -1,5 +1,5 @@
 storage:
-  dbPath: "path/to/data/dir"
+  dbPath: "data/"
 net:
   port: 27017
   bindIp: localhost
@@ -9,7 +9,7 @@ setParameter:
   authenticationMechanisms: SCRAM-SHA-1
 systemLog:
   destination: file
-  path: "path/to/log/file"
+  path: "data/mongod.log"
   logAppend: true
 processManagement:
   fork: true

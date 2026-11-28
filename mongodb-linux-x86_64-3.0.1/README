@@ -1,6 +1,9 @@
 # 配置
+```
+cd mongodb-linux-x86_64-3.0.1
 vim mongod.conf
-
+mkdir data
+```
 storage -> dbPath 修改为数据库目录，可以是xxx/data
 systemLog -> path 修改为日志文件，可以是xxx/mongo.log
 

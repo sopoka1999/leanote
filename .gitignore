@@ -26,3 +26,6 @@ target/
 package/leanote.tar.gz
 package/leanote/
 leanote.log
+mongod.conf
+mongodb-linux-x86_64-3.0.1/data/
+none
