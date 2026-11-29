@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ func (f loginTestTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return f(req)
 }
 
-func TestGetAllNotes(t *testing.T) {
+func TestGetAllNotebooks(t *testing.T) {
 	originalTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = originalTransport })
 
@@ -58,7 +59,7 @@ func TestGetAllNotes(t *testing.T) {
 				}, nil
 			})
 
-			result, structured, err := getAllNotes(context.Background(), nil, struct{}{})
+			result, structured, err := getAllNotebooks(context.Background(), nil, struct{}{})
 			if err != nil || structured != nil || result == nil {
 				t.Fatalf("unexpected tool return: result=%v, structured=%v, err=%v", result, structured, err)
 			}
@@ -73,6 +74,85 @@ func TestGetAllNotes(t *testing.T) {
 				t.Errorf("content = %#v, want text %q", result.Content[0], tt.wantText)
 			}
 		})
+	}
+}
+
+func TestNoteRequests(t *testing.T) {
+	originalTransport := http.DefaultTransport
+	originalLogOutput := log.Writer()
+	var logs strings.Builder
+	log.SetOutput(&logs)
+	t.Cleanup(func() {
+		http.DefaultTransport = originalTransport
+		log.SetOutput(originalLogOutput)
+	})
+
+	const id = "550c0bee2ec82a2eb5000000"
+	for _, tt := range []struct {
+		name     string
+		path     string
+		param    string
+		response string
+		call     func() (*mcp.CallToolResult, any, error)
+	}{
+		{
+			name: "notes", path: "/api/note/getNotes", param: "notebookId",
+			response: `[{"NoteId":"note1"}]`,
+			call: func() (*mcp.CallToolResult, any, error) {
+				return getNotes(context.Background(), nil, GetNotesParams{NotebookId: id})
+			},
+		},
+		{
+			name: "note content", path: "/api/note/getNoteAndContent", param: "noteId",
+			response: `{"NoteId":"note1","Content":"笔记正文"}`,
+			call: func() (*mcp.CallToolResult, any, error) {
+				return getNoteAndContent(context.Background(), nil, GetNoteAndContentParams{NoteId: id})
+			},
+		},
+	} {
+		for _, status := range []int{http.StatusOK, http.StatusBadGateway} {
+			t.Run(tt.name+"/"+http.StatusText(status), func(t *testing.T) {
+				logs.Reset()
+				http.DefaultTransport = loginTestTransport(func(req *http.Request) (*http.Response, error) {
+					code, body := status, tt.response
+					if req.URL.Path == "/api/auth/login" {
+						code, body = http.StatusOK, `{"Ok":true,"Token":"test-token"}`
+					} else {
+						if req.Method != http.MethodGet || req.URL.Path != tt.path {
+							t.Fatalf("unexpected note endpoint: %s %s", req.Method, req.URL.Path)
+						}
+						if req.Body != nil {
+							t.Fatal("GET request must not carry a multipart body")
+						}
+						if req.URL.Query().Get(tt.param) != id || req.URL.Query().Get("token") != "test-token" {
+							t.Fatal("GET query must carry the requested ID and login token")
+						}
+						if status == http.StatusBadGateway {
+							body = "upstream unavailable"
+						}
+					}
+					return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+				})
+
+				result, _, err := tt.call()
+				if status == http.StatusBadGateway {
+					if err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+						t.Fatalf("error = %v, want HTTP 502", err)
+					}
+					if !strings.Contains(logs.String(), "upstream unavailable") || strings.Contains(logs.String(), "test-token") {
+						t.Fatal("error log must include the response body without the token query")
+					}
+					return
+				}
+				if err != nil || result == nil || result.IsError || len(result.Content) != 1 {
+					t.Fatalf("unexpected result: %v, error: %v", result, err)
+				}
+				content, ok := result.Content[0].(*mcp.TextContent)
+				if !ok || content.Text != tt.response {
+					t.Errorf("unexpected note response: %#v", result.Content[0])
+				}
+			})
+		}
 	}
 }
 

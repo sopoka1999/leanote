@@ -24,28 +24,18 @@ var (
 )
 
 func login() (token string, err error) {
-	const mail = "328206393@qq.com"
+	const email = "328206393@qq.com"
 	const pwd = "Z1I0ids4Mxf6A35i"
 	const requestURL = "https://note.sopoka.com/api/auth/login"
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("email", mail); err != nil {
-		return "", fmt.Errorf("encode login email: %w", err)
-	}
-	if err := writer.WriteField("pwd", pwd); err != nil {
-		return "", fmt.Errorf("encode login password: %w", err)
-	}
-	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("finish login form: %w", err)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, requestURL, &body)
+	req, err := http.NewRequest(http.MethodGet, requestURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("create login request: %w", err)
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("Accept", "application/json")
+	query := req.URL.Query()
+	query.Set("email", email)
+	query.Set("pwd", pwd)
+	req.URL.RawQuery = query.Encode()
 
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
@@ -122,26 +112,8 @@ func verifyToken(ctx context.Context, token string, _ *http.Request) (*auth.Toke
 	}
 }
 
-func main() {
-	out := os.Stdout
-	flag.Usage = func() {
-		flag.PrintDefaults()
-		fmt.Fprintf(out, "\nExamples:\n")
-		fmt.Fprintf(out, "  Custom host/port: %s -port 9000 -host 0.0.0.0 server\n", os.Args[0])
-		os.Exit(1)
-	}
-	flag.Parse()
-
-	runServer(fmt.Sprintf("%s:%d", *host, *port))
-}
-
-// GetTimeParams defines the parameters for the cityTime tool.
-type GetTimeParams struct {
-	City string `json:"city" jsonschema:"City to get time for (nyc, sf, or boston)"`
-}
-
-// getAllNotes returns the notebook API response as MCP text content.
-func getAllNotes(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+// getAllNotebooks returns the notebook API response as MCP text content.
+func getAllNotebooks(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	var getDeletedNotebooks bool = false
 	response, err := fetchNotebooks()
 	if err != nil {
@@ -212,6 +184,144 @@ func getAllNotes(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mc
 	return result, nil, nil
 }
 
+type GetNotesParams struct {
+	NotebookId string `json:"notebookId" jsonschema:"notebookId"`
+}
+
+func getNotes(ctx context.Context, req *mcp.CallToolRequest, params GetNotesParams) (*mcp.CallToolResult, any, error) {
+	token, err := login()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	http_req, err := http.NewRequest(
+		http.MethodGet,
+		"https://note.sopoka.com/api/note/getNotes",
+		nil,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	query := http_req.URL.Query()
+	query.Set("token", token)
+	query.Set("notebookId", params.NotebookId)
+	http_req.URL.RawQuery = query.Encode()
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(http_req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("获取笔记失败，HTTP %d", resp.StatusCode)
+	}
+	response, err := io.ReadAll(resp.Body)
+
+	if err != nil {
+		return &mcp.CallToolResult{
+			IsError: true,
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: "获取笔记本失败，请检查登录信息和接口连接"},
+			},
+		}, nil, nil
+	}
+
+	if !json.Valid(response) {
+		return &mcp.CallToolResult{
+			IsError: true,
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: "笔记本接口返回的内容不是有效 JSON"},
+			},
+		}, nil, nil
+	}
+
+	result := &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: string(response)},
+		},
+	}
+
+	return result, nil, nil
+}
+
+// GetTimeParams defines the parameters for the cityTime tool.
+type GetNoteAndContentParams struct {
+	NoteId string `json:"noteId" jsonschema:"noteId"`
+}
+
+func getNoteAndContent(ctx context.Context, req *mcp.CallToolRequest, params GetNoteAndContentParams) (*mcp.CallToolResult, any, error) {
+	token, err := login()
+	if err != nil {
+		return nil, nil, err
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("noteId", params.NoteId); err != nil {
+		return nil, nil, fmt.Errorf("encode login email: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return nil, nil, fmt.Errorf("finish login form: %w", err)
+	}
+	// var http_req *http.Request
+	http_req, err := http.NewRequest(
+		http.MethodGet,
+		"https://note.sopoka.com/api/note/getNoteAndContent",
+		&body,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	http_req.Header.Set("Content-Type", writer.FormDataContentType())
+	http_req.Header.Set("Accept", "application/json")
+
+	// 携带登录返回的 token
+	query := http_req.URL.Query()
+	query.Set("token", token)
+	http_req.URL.RawQuery = query.Encode()
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(http_req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("获取笔记失败，HTTP %d", resp.StatusCode)
+	}
+
+	response, err := io.ReadAll(resp.Body)
+
+	if err != nil {
+		return &mcp.CallToolResult{
+			IsError: true,
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: "获取笔记本失败，请检查登录信息和接口连接"},
+			},
+		}, nil, nil
+	}
+
+	if !json.Valid(response) {
+		return &mcp.CallToolResult{
+			IsError: true,
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: "笔记本接口返回的内容不是有效 JSON"},
+			},
+		}, nil, nil
+	}
+
+	result := &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: string(response)},
+		},
+	}
+
+	return result, nil, nil
+}
+
 func runServer(url string) {
 	// Create an MCP server.
 	server := mcp.NewServer(&mcp.Implementation{
@@ -219,11 +329,20 @@ func runServer(url string) {
 		Version: "1.0.0",
 	}, nil)
 
-	// Add the cityTime tool.
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "getAllNotes",
-		Description: "Get all notes in leanote",
-	}, getAllNotes)
+		Name:        "getAllNotebooks",
+		Description: "Get all notebooks non-recursive",
+	}, getAllNotebooks)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "getNotes",
+		Description: "Get all notes in a notebook",
+	}, getNotes)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "getNoteAndContent",
+		Description: "Get note content",
+	}, getNoteAndContent)
 
 	// Create the streamable HTTP handler.
 	handler := mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server {
@@ -246,4 +365,17 @@ func runServer(url string) {
 	if err := http.ListenAndServe(url, nil); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
+}
+
+func main() {
+	out := os.Stdout
+	flag.Usage = func() {
+		flag.PrintDefaults()
+		fmt.Fprintf(out, "\nExamples:\n")
+		fmt.Fprintf(out, "  Custom host/port: %s -port 9000 -host 0.0.0.0 server\n", os.Args[0])
+		os.Exit(1)
+	}
+	flag.Parse()
+
+	runServer(fmt.Sprintf("%s:%d", *host, *port))
 }
