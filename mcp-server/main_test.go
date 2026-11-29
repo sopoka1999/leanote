@@ -29,7 +29,12 @@ func TestGetAllNotes(t *testing.T) {
 		wantError bool
 	}{
 		{name: "notebooks", status: 200, body: `[{"NotebookId":"nb1","Title":"学习笔记"}]`, wantText: `[{"NotebookId":"nb1","Title":"学习笔记"}]`},
+		{name: "filter deleted notebooks", status: 200, body: `[{"NotebookId":"deleted","IsDeleted":true},{"NotebookId":"active","IsDeleted":false},{"NotebookId":"legacy"}]`, wantText: `[{"NotebookId":"active","IsDeleted":false},{"NotebookId":"legacy"}]`},
+		{name: "all notebooks deleted", status: 200, body: `[{"NotebookId":"deleted","IsDeleted":true}]`, wantText: `[]`},
+		{name: "preserve original fields", status: 200, body: `[{"IsDeleted":false,"Usn":9007199254740993,"Extra":{"value":"保留"}}]`, wantText: `[{"IsDeleted":false,"Usn":9007199254740993,"Extra":{"value":"保留"}}]`},
 		{name: "empty notebooks", status: 200, body: `[]`, wantText: `[]`},
+		{name: "non-array response", status: 200, body: `{"Ok":false,"Msg":"NOTLOGIN"}`, wantText: "笔记本接口返回的内容不是有效数组", wantError: true},
+		{name: "invalid deletion flag", status: 200, body: `[{"IsDeleted":"true"}]`, wantText: "笔记本接口返回的笔记本数据格式错误", wantError: true},
 		{name: "invalid JSON", status: 200, body: `<html>error</html>`, wantText: "笔记本接口返回的内容不是有效 JSON", wantError: true},
 		{name: "HTTP failure", status: 503, wantText: "获取笔记本失败，请检查登录信息和接口连接", wantError: true},
 	} {

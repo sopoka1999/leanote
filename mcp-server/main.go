@@ -142,6 +142,7 @@ type GetTimeParams struct {
 
 // getAllNotes returns the notebook API response as MCP text content.
 func getAllNotes(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	var getDeletedNotebooks bool = false
 	response, err := fetchNotebooks()
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -167,6 +168,40 @@ func getAllNotes(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mc
 	// 	"Msg": "NOTLOGIN"
 	// 	}
 	// refersh token
+
+	// 解析笔记本数组，保留原始字段并过滤已删除的条目。
+	var notebooks []json.RawMessage
+	if err := json.Unmarshal(response, &notebooks); err != nil {
+		return &mcp.CallToolResult{
+			IsError: true,
+			Content: []mcp.Content{
+				&mcp.TextContent{Text: "笔记本接口返回的内容不是有效数组"},
+			},
+		}, nil, nil
+	}
+
+	filtered := make([]json.RawMessage, 0, len(notebooks))
+	for _, notebook := range notebooks {
+		var fields struct {
+			IsDeleted bool `json:"IsDeleted"`
+		}
+		if err := json.Unmarshal(notebook, &fields); err != nil {
+			return &mcp.CallToolResult{
+				IsError: true,
+				Content: []mcp.Content{
+					&mcp.TextContent{Text: "笔记本接口返回的笔记本数据格式错误"},
+				},
+			}, nil, nil
+		}
+		if getDeletedNotebooks || !fields.IsDeleted {
+			filtered = append(filtered, notebook)
+		}
+	}
+
+	response, err = json.Marshal(filtered)
+	if err != nil {
+		return nil, nil, fmt.Errorf("编码笔记本列表失败: %w", err)
+	}
 
 	result := &mcp.CallToolResult{
 		Content: []mcp.Content{
