@@ -25,7 +25,7 @@ var (
 
 func login() (token string, err error) {
 	const email = "328206393@qq.com"
-	const pwd = "Z1I0ids4Mxf6A35i"
+	const pwd = ""
 	const requestURL = "https://note.sopoka.com/api/auth/login"
 
 	req, err := http.NewRequest(http.MethodGet, requestURL, nil)
